@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f5f3f0" />
+    <meta
+      name="description"
+      content="Descubre prendas AMG, encuentra tu estilo y calcula tu talla con el probador virtual 3D."
+    />
+    <title>AMG | A la Medida de tus Gustos</title>
+  </head>
+  <body>
+    <main class="page-shell">
+      <header class="site-header store-header">
+        <a class="brand" href="/" aria-label="AMG, inicio">AMG<span>.</span></a>
+        <p class="brand-tagline">A la Medida de tus Gustos</p>
+
+        <nav class="gender-nav" aria-label="Filtrar por género">
+          <button class="gender-filter is-active" type="button" data-gender="Todo" aria-pressed="true">Todo</button>
+          <button class="gender-filter" type="button" data-gender="Mujer" aria-pressed="false">Mujer</button>
+          <button class="gender-filter" type="button" data-gender="Hombre" aria-pressed="false">Hombre</button>
+        </nav>
+
+        <div class="search-form" role="search">
+          <label class="visually-hidden" for="catalog-search">Buscar prendas</label>
+          <input
+            id="catalog-search"
+            type="search"
+            placeholder="Buscar prendas"
+            autocomplete="off"
+            list="product-suggestions"
+          />
+          <datalist id="product-suggestions"></datalist>
+          <span class="search-icon" aria-hidden="true">⌕</span>
+        </div>
+
+        <div class="header-actions">
+          <a class="header-link fitting-link" href="#probador">Probador 3D</a>
+          <button
+            class="header-action favorites-toggle"
+            type="button"
+            data-favorites-toggle
+            aria-pressed="false"
+            aria-label="Mostrar favoritos"
+          >
+            <span aria-hidden="true">♡</span>
+            <span class="action-label">Favoritos</span>
+            <span class="count-badge" id="favorites-count">0</span>
+          </button>
+          <button
+            class="header-action cart-toggle"
+            id="cart-toggle"
+            type="button"
+            aria-controls="cart-panel"
+            aria-expanded="false"
+          >
+            <span aria-hidden="true">▱</span>
+            <span class="action-label">Carrito</span>
+            <span class="count-badge" id="cart-count">0</span>
+          </button>
+          <button
+            class="header-action auth-open"
+            id="auth-open"
+            type="button"
+            aria-label="Iniciar sesión"
+            aria-haspopup="dialog"
+          >
+            <span aria-hidden="true">♙</span>
+            <span class="action-label">Iniciar sesión</span>
+          </button>
+          <div class="account-view" id="account-view" hidden>
+            <span class="account-name" id="account-name"></span>
+            <button class="text-button signout-button" id="signout-button" type="button">Salir</button>
+          </div>
+        </div>
+      </header>
+      <p class="account-feedback" id="account-feedback" role="status" aria-live="polite" hidden></p>
+
+      <section class="cart-panel" id="cart-panel" aria-label="Contenido del carrito" hidden>
+        <div class="cart-panel-heading">
+          <h2>Tu carrito</h2>
+          <button class="text-button" id="cart-close" type="button">Cerrar</button>
+        </div>
+        <div id="cart-content"></div>
+      </section>
+
+      <section class="catalog-hero" aria-labelledby="catalog-title">
+        <p class="eyebrow">AMG · TEMPORADA ACTUAL</p>
+        <h1 id="catalog-title">Piezas para sentirte tú.</h1>
+        <p>Prendas versátiles, pensadas para acompañar tu estilo y tu medida.</p>
+      </section>
+
+      <section class="product-catalog" id="catalogo" aria-labelledby="catalog-heading">
+        <div class="catalog-heading-row">
+          <div>
+            <p class="eyebrow">DESCUBRE TU PRÓXIMA PRENDA</p>
+            <h2 id="catalog-heading">El catálogo</h2>
+          </div>
+          <p class="catalog-status" id="catalog-status" role="status" aria-live="polite">Cargando prendas…</p>
+        </div>
+
+        <div class="category-filters" role="group" aria-label="Filtrar por categoría">
+          <button class="category-filter is-active" type="button" data-category="Todo" aria-pressed="true">Todo</button>
+          <button class="category-filter" type="button" data-category="Puffers" aria-pressed="false">Puffers</button>
+          <button class="category-filter" type="button" data-category="Abrigos" aria-pressed="false">Abrigos</button>
+          <button class="category-filter" type="button" data-category="Suéteres" aria-pressed="false">Suéteres</button>
+          <button class="category-filter" type="button" data-category="Pantalones" aria-pressed="false">Pantalones</button>
+          <button class="category-filter" type="button" data-category="Camisas" aria-pressed="false">Camisas</button>
+          <button class="category-filter" type="button" data-category="Playeras" aria-pressed="false">Playeras</button>
+          <button class="category-filter" type="button" data-category="Jeans" aria-pressed="false">Jeans</button>
+        </div>
+
+        <p class="store-feedback" id="store-feedback" role="alert" aria-live="polite" hidden></p>
+        <div class="catalog-grid" id="catalog-grid" aria-live="polite" aria-busy="true"></div>
+        <p class="empty-catalog" id="empty-catalog" hidden>No encontramos prendas con esos filtros.</p>
+      </section>
+
+      <section class="fitting-room" id="probador" aria-labelledby="fitting-title">
+        <div class="section-heading">
+          <p class="eyebrow">ENCUENTRA TU AJUSTE</p>
+          <h2 id="fitting-title">Tu probador virtual</h2>
+          <p class="intro">
+            Ajusta tus medidas y descubre una recomendación de talla. Las medidas
+            son orientativas.
+          </p>
+        </div>
+
+        <div class="fitting-layout">
+          <div
+            id="probador-canvas"
+            class="model-view"
+            role="img"
+            aria-label="Maniquí 3D paramétrico. Usa los controles para cambiar sus dimensiones."
+          >
+            <span class="view-label">VISTA 3D</span>
+          </div>
+
+          <form id="body-measurements" class="controls-panel">
+            <h3>Mis medidas</h3>
+            <p class="panel-intro">Mueve los controles para actualizar el modelo.</p>
+
+            <div class="measurement-control">
+              <label for="height">Altura <output id="height-value" for="height">170 cm</output></label>
+              <input id="height" name="height" type="range" min="145" max="200" value="170" step="1" />
+              <div class="range-bounds"><span>145 cm</span><span>200 cm</span></div>
+            </div>
+
+            <div class="measurement-control">
+              <label for="chest">Pecho <output id="chest-value" for="chest">92 cm</output></label>
+              <input id="chest" name="chest" type="range" min="75" max="125" value="92" step="1" />
+              <div class="range-bounds"><span>75 cm</span><span>125 cm</span></div>
+            </div>
+
+            <div class="measurement-control">
+              <label for="waist">Cintura <output id="waist-value" for="waist">76 cm</output></label>
+              <input id="waist" name="waist" type="range" min="60" max="115" value="76" step="1" />
+              <div class="range-bounds"><span>60 cm</span><span>115 cm</span></div>
+            </div>
+
+            <div class="measurement-control">
+              <label for="hips">Cadera <output id="hips-value" for="hips">98 cm</output></label>
+              <input id="hips" name="hips" type="range" min="75" max="130" value="98" step="1" />
+              <div class="range-bounds"><span>75 cm</span><span>130 cm</span></div>
+            </div>
+
+            <div class="size-result" aria-live="polite" aria-atomic="true">
+              <span class="result-caption">TALLA SUGERIDA</span>
+              <strong id="recommended-size">Mediana</strong>
+              <p id="size-guidance">Una referencia inicial para explorar el catálogo.</p>
+            </div>
+          </form>
+        </div>
+        <p class="disclaimer">
+          La recomendación es aproximada y puede variar según el corte y la marca de cada prenda.
+        </p>
+      </section>
+
+      <footer class="store-footer">
+        <div class="footer-brand">
+          <a class="brand" href="/" aria-label="AMG, inicio">AMG<span>.</span></a>
+          <p>A la Medida de tus Gustos.<br />Moda para expresarte, a tu manera.</p>
+        </div>
+        <div class="footer-contact">
+          <h2>¿Te ayudamos?</h2>
+          <a href="mailto:amgalamedida@gmail.com">amgalamedida@gmail.com</a>
+          <a href="https://www.instagram.com/" target="_blank" rel="noreferrer">Síguenos en Instagram</a>
+        </div>
+        <p class="footer-legal">© AMG · A la Medida de tus Gustos</p>
+      </footer>
+    </main>
+
+    <dialog class="auth-dialog" id="auth-dialog" aria-labelledby="auth-dialog-title">
+      <div class="auth-dialog-content">
+        <button class="auth-close" id="auth-close" type="button" aria-label="Cerrar">×</button>
+        <p class="eyebrow">TU CUENTA AMG</p>
+        <h2 id="auth-dialog-title">Qué gusto tenerte aquí.</h2>
+        <div class="auth-tabs" role="tablist" aria-label="Acceso a tu cuenta">
+          <button
+            class="auth-tab is-active"
+            id="auth-signin-tab"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            aria-controls="signin-form"
+            data-auth-tab="signin"
+          >
+            Iniciar sesión
+          </button>
+          <button
+            class="auth-tab"
+            id="auth-signup-tab"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="signup-form"
+            data-auth-tab="signup"
+            tabindex="-1"
+          >
+            Crear cuenta
+          </button>
+        </div>
+
+        <p class="auth-feedback" id="auth-feedback" role="alert" aria-live="polite" hidden></p>
+
+        <form class="auth-form" id="signin-form" role="tabpanel" aria-labelledby="auth-signin-tab">
+          <label for="signin-email">Correo electrónico</label>
+          <input id="signin-email" name="email" type="email" autocomplete="email" required />
+          <label for="signin-password">Contraseña</label>
+          <input
+            id="signin-password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+          />
+          <button class="auth-submit" type="submit">Iniciar sesión</button>
+        </form>
+
+        <form class="auth-form" id="signup-form" role="tabpanel" aria-labelledby="auth-signup-tab" hidden>
+          <label for="signup-name">Nombre</label>
+          <input id="signup-name" name="nombre" type="text" autocomplete="name" maxlength="100" required />
+          <label for="signup-email">Correo electrónico</label>
+          <input id="signup-email" name="email" type="email" autocomplete="email" required />
+          <label for="signup-password">Contraseña</label>
+          <input
+            id="signup-password"
+            name="password"
+            type="password"
+            autocomplete="new-password"
+            minlength="8"
+            required
+          />
+          <button class="auth-submit" type="submit">Crear cuenta</button>
+        </form>
+      </div>
+    </dialog>
+
+    <section
+      class="assistant-panel"
+      id="assistant-panel"
+      aria-labelledby="assistant-title"
+      role="dialog"
+      aria-modal="false"
+      aria-hidden="true"
+      hidden
+    >
+      <header class="assistant-panel-heading">
+        <div class="assistant-brand">
+          <span class="assistant-avatar" aria-hidden="true">A</span>
+          <div>
+            <h2 id="assistant-title">Asistente AMG</h2>
+            <p class="assistant-presence"><span aria-hidden="true"></span>En línea · Respuestas automáticas</p>
+          </div>
+        </div>
+        <button
+          class="assistant-close"
+          id="assistant-close"
+          type="button"
+          aria-label="Cerrar chat"
+        >
+          <span aria-hidden="true">×</span>
+        </button>
+      </header>
+
+      <div class="assistant-messages" id="assistant-messages" role="log" aria-live="polite" aria-relevant="additions">
+        <div class="assistant-message assistant-message-bot">
+          <p>Hola, bienvenida a AMG. ¿En qué puedo ayudarte hoy?</p>
+        </div>
+      </div>
+
+      <div class="assistant-suggestions" aria-label="Preguntas frecuentes">
+        <button type="button" data-assistant-question="¿Cómo encuentro mi talla?">Tallas</button>
+        <button type="button" data-assistant-question="¿Cómo funcionan los envíos?">Envíos</button>
+        <button type="button" data-assistant-question="¿Cómo uso el probador 3D?">Probador 3D</button>
+      </div>
+
+      <form class="assistant-form" id="assistant-form">
+        <label class="visually-hidden" for="assistant-input">Escribe tu mensaje</label>
+        <input
+          id="assistant-input"
+          name="message"
+          type="text"
+          maxlength="500"
+          placeholder="Escribe tu pregunta…"
+          autocomplete="off"
+          required
+        />
+        <button class="assistant-send" type="submit" aria-label="Enviar mensaje">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M21 3 10.8 13.2M21 3l-6.5 18-3.7-7.8L3 9.5 21 3Z" />
+          </svg>
+        </button>
+      </form>
+      <p class="assistant-note">Asistencia virtual AMG</p>
+    </section>
+    <button
+      class="assistant-fab"
+      id="assistant-toggle"
+      type="button"
+      aria-controls="assistant-panel"
+      aria-expanded="false"
+      aria-label="Abrir asistente AMG"
+    >
+      <svg aria-hidden="true" viewBox="0 0 24 24">
+        <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2 1-4.1A7.5 7.5 0 1 1 20 11.5Z" />
+        <path d="M8 11h.01M12 11h.01M16 11h.01" />
+      </svg>
+      <span>Asistente AMG</span>
+    </button>
+
+    <script type="module" src="/src/js/main.js"></script>
+  </body>
+</html>
