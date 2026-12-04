@@ -71,11 +71,221 @@
           </button>
           <div class="account-view" id="account-view" hidden>
             <span class="account-name" id="account-name"></span>
+            <button
+              class="text-button purchase-history-toggle"
+              id="purchase-history-toggle"
+              type="button"
+              aria-expanded="false"
+              aria-controls="customer-purchase-history"
+              hidden
+            >
+              Historial de Compras
+            </button>
             <button class="text-button signout-button" id="signout-button" type="button">Salir</button>
           </div>
+          <button
+            class="header-action admin-panel-toggle"
+            id="admin-panel-toggle"
+            type="button"
+            aria-controls="admin-panel"
+            aria-expanded="false"
+            hidden
+          >
+            Administración
+          </button>
+          <button
+            class="header-action logistics-panel-toggle"
+            id="logistics-panel-toggle"
+            type="button"
+            aria-controls="logistics-panel"
+            aria-expanded="false"
+            hidden
+          >
+            Logística
+          </button>
         </div>
       </header>
       <p class="account-feedback" id="account-feedback" role="status" aria-live="polite" hidden></p>
+
+      <section class="admin-panel" id="admin-panel" aria-labelledby="admin-panel-title" hidden>
+        <div class="admin-panel-heading">
+          <div>
+            <p class="eyebrow">GESTIÓN AMG</p>
+            <h2 id="admin-panel-title">Panel de administración</h2>
+          </div>
+          <button class="text-button" id="admin-panel-close" type="button">Cerrar</button>
+        </div>
+        <p class="admin-panel-feedback" id="admin-panel-feedback" role="status" aria-live="polite" hidden></p>
+        <section class="admin-kpis" aria-label="Indicadores del panel">
+          <article class="admin-kpi">
+            <span>Ingresos netos</span>
+            <strong id="admin-kpi-net-income">$0.00</strong>
+          </article>
+          <article class="admin-kpi">
+            <span>Órdenes activas</span>
+            <strong id="admin-kpi-active-orders">0</strong>
+          </article>
+          <article class="admin-kpi">
+            <span>Tickets pendientes</span>
+            <strong id="admin-kpi-pending-support">0</strong>
+          </article>
+          <article class="admin-kpi">
+            <span>Prendas agotadas</span>
+            <strong id="admin-kpi-out-of-stock">0</strong>
+          </article>
+        </section>
+        <div class="admin-tabs" role="tablist" aria-label="Secciones de administración">
+          <button class="admin-tab is-active" id="admin-orders-tab" type="button" role="tab" aria-selected="true" aria-controls="admin-orders" data-admin-tab="orders">Ventas</button>
+          <button class="admin-tab" id="admin-support-tab" type="button" role="tab" aria-selected="false" aria-controls="admin-support" data-admin-tab="support" tabindex="-1">Soporte</button>
+          <button class="admin-tab" id="admin-inventory-tab" type="button" role="tab" aria-selected="false" aria-controls="admin-inventory" data-admin-tab="inventory" tabindex="-1">Inventario</button>
+        </div>
+
+        <section class="admin-tab-panel" id="admin-orders" role="tabpanel" aria-labelledby="admin-orders-tab" data-admin-panel="orders">
+          <h3>Ventas</h3>
+          <div class="admin-record-list" id="admin-orders-list"></div>
+        </section>
+
+        <section class="admin-tab-panel" id="admin-support" role="tabpanel" aria-labelledby="admin-support-tab" data-admin-panel="support" hidden>
+          <h3>Mensajes de soporte</h3>
+          <div class="admin-record-list" id="admin-support-list"></div>
+        </section>
+
+        <section class="admin-tab-panel" id="admin-inventory" role="tabpanel" aria-labelledby="admin-inventory-tab" data-admin-panel="inventory" hidden>
+          <div class="admin-inventory-heading">
+            <h3>Inventario</h3>
+            <button class="text-button" id="admin-seed-products" type="button">Importar prendas iniciales (70)</button>
+          </div>
+          <form class="admin-product-form" id="admin-product-form">
+            <input id="admin-product-id" name="id" type="hidden" />
+            <label for="admin-product-name">Nombre</label>
+            <input id="admin-product-name" name="nombre" type="text" maxlength="160" required />
+            <label for="admin-product-description">Descripción</label>
+            <textarea id="admin-product-description" name="descripcion" rows="3" maxlength="1200" required></textarea>
+            <label for="admin-product-price">Precio (MXN)</label>
+            <input id="admin-product-price" name="precio" type="number" min="1" step="0.01" required />
+            <label for="admin-product-category">Categoría</label>
+            <select id="admin-product-category" name="categoria" required>
+              <option value="Abrigos">Abrigos</option>
+              <option value="Puffers">Puffers</option>
+              <option value="Suéteres">Suéteres</option>
+              <option value="Pantalones">Pantalones</option>
+              <option value="Camisas">Camisas</option>
+              <option value="Playeras">Playeras</option>
+              <option value="Jeans">Jeans</option>
+            </select>
+            <label for="admin-product-gender">Género</label>
+            <select id="admin-product-gender" name="genero" required>
+              <option value="mujer">Mujer</option>
+              <option value="hombre">Hombre</option>
+            </select>
+            <label for="admin-product-color">Color</label>
+            <input id="admin-product-color" name="color" type="text" maxlength="80" required />
+            <label for="admin-product-materials">Materiales</label>
+            <input id="admin-product-materials" name="materiales" type="text" maxlength="180" required />
+            <label for="admin-product-stock">Stock disponible</label>
+            <input id="admin-product-stock" name="stock" type="number" min="0" step="1" value="10" required />
+            <label class="admin-product-checkbox">
+              <input id="admin-product-made-to-measure" name="es_a_medida" type="checkbox" />
+              <span>Hecha a la medida (no reembolsable)</span>
+            </label>
+            <label class="admin-product-checkbox">
+              <input id="admin-product-final-sale" name="liquidacion_final" type="checkbox" />
+              <span>Liquidación final (no reembolsable)</span>
+            </label>
+            <label for="admin-product-image">URL de imagen</label>
+            <input id="admin-product-image" name="imagen_url" type="url" maxlength="1000" required />
+            <div class="admin-product-form-actions">
+              <button class="admin-primary-button" id="admin-product-save" type="submit">Añadir producto</button>
+              <button class="text-button" id="admin-product-cancel" type="button" hidden>Cancelar edición</button>
+            </div>
+          </form>
+          <div class="admin-record-list" id="admin-products-list"></div>
+          <section class="admin-inventory-history" aria-labelledby="admin-inventory-history-title">
+            <h4 id="admin-inventory-history-title">Historial de movimientos</h4>
+            <div class="admin-record-list" id="admin-inventory-history-list"></div>
+          </section>
+        </section>
+      </section>
+
+      <section class="logistics-panel" id="logistics-panel" aria-labelledby="logistics-panel-title" hidden>
+        <div class="admin-panel-heading">
+          <div>
+            <p class="eyebrow">OPERACIÓN AMG</p>
+            <h2 id="logistics-panel-title">Panel de logística</h2>
+          </div>
+          <button class="text-button" id="logistics-panel-close" type="button">Cerrar</button>
+        </div>
+        <p class="logistics-panel-feedback" id="logistics-panel-feedback" role="status" aria-live="polite" hidden></p>
+        <div class="admin-tabs" role="tablist" aria-label="Secciones de logística">
+          <button class="admin-tab is-active" id="logistics-shipments-tab" type="button" role="tab" aria-selected="true" aria-controls="logistics-shipments" data-logistics-tab="shipments">Envíos</button>
+          <button class="admin-tab" id="logistics-batches-tab" type="button" role="tab" aria-selected="false" aria-controls="logistics-batches" data-logistics-tab="batches" tabindex="-1">Stock por lotes</button>
+          <button class="admin-tab" id="logistics-losses-tab" type="button" role="tab" aria-selected="false" aria-controls="logistics-losses" data-logistics-tab="losses" tabindex="-1">Mermas</button>
+          <button class="admin-tab" id="logistics-notes-tab" type="button" role="tab" aria-selected="false" aria-controls="logistics-notes" data-logistics-tab="notes" tabindex="-1">Notas de almacén</button>
+        </div>
+
+        <section class="admin-tab-panel" id="logistics-shipments" role="tabpanel" aria-labelledby="logistics-shipments-tab" data-logistics-panel="shipments">
+          <h3>Estado de envíos</h3>
+          <div class="admin-record-list" id="logistics-shipments-list"></div>
+        </section>
+
+        <section class="admin-tab-panel" id="logistics-batches" role="tabpanel" aria-labelledby="logistics-batches-tab" data-logistics-panel="batches" hidden>
+          <h3>Recepción de existencias por lote</h3>
+          <form class="logistics-form" id="logistics-batch-form">
+            <label for="logistics-batch-product">Prenda</label>
+            <select id="logistics-batch-product" name="productoId" required></select>
+            <label for="logistics-batch-code">Código de lote (opcional)</label>
+            <input id="logistics-batch-code" name="codigoLote" type="text" maxlength="120" />
+            <label for="logistics-batch-quantity">Cantidad recibida</label>
+            <input id="logistics-batch-quantity" name="cantidad" type="number" min="1" step="1" required />
+            <button class="admin-primary-button" type="submit">Registrar entrada</button>
+          </form>
+          <h3>Existencias actuales por lote</h3>
+          <div class="admin-record-list" id="logistics-batches-list"></div>
+          <h3>Movimientos recientes</h3>
+          <div class="admin-record-list" id="logistics-inventory-history-list"></div>
+        </section>
+
+        <section class="admin-tab-panel" id="logistics-losses" role="tabpanel" aria-labelledby="logistics-losses-tab" data-logistics-panel="losses" hidden>
+          <h3>Registrar merma</h3>
+          <form class="logistics-form" id="logistics-loss-form">
+            <label for="logistics-loss-lot">Lote afectado</label>
+            <select id="logistics-loss-lot" name="loteId" required></select>
+            <label for="logistics-loss-quantity">Cantidad</label>
+            <input id="logistics-loss-quantity" name="cantidad" type="number" min="1" step="1" required />
+            <label for="logistics-loss-reason">Motivo</label>
+            <textarea id="logistics-loss-reason" name="motivo" rows="3" maxlength="1000" required></textarea>
+            <button class="admin-primary-button" type="submit">Registrar merma</button>
+          </form>
+          <h3>Historial de mermas</h3>
+          <div class="admin-record-list" id="logistics-losses-list"></div>
+        </section>
+
+        <section class="admin-tab-panel" id="logistics-notes" role="tabpanel" aria-labelledby="logistics-notes-tab" data-logistics-panel="notes" hidden>
+          <h3>Compartir una nota con almacén</h3>
+          <form class="logistics-form" id="logistics-note-form">
+            <label for="logistics-note-subject">Asunto</label>
+            <input id="logistics-note-subject" name="asunto" type="text" maxlength="120" required />
+            <label for="logistics-note-message">Mensaje</label>
+            <textarea id="logistics-note-message" name="mensaje" rows="3" maxlength="2000" required></textarea>
+            <button class="admin-primary-button" type="submit">Guardar nota</button>
+          </form>
+          <h3>Notas del equipo</h3>
+          <div class="admin-record-list" id="logistics-notes-list"></div>
+        </section>
+      </section>
+
+      <section
+        class="customer-purchase-history"
+        id="customer-purchase-history"
+        aria-labelledby="purchase-history-title"
+        hidden
+      >
+        <div class="purchase-history-heading">
+          <h2 id="purchase-history-title">Historial de Compras</h2>
+          <button class="text-button" id="purchase-history-close" type="button">Cerrar</button>
+        </div>
+        <div class="purchase-history-list" id="purchase-history-list"></div>
+      </section>
 
       <section class="cart-panel" id="cart-panel" aria-label="Contenido del carrito" hidden>
         <div class="cart-panel-heading">
@@ -140,6 +350,18 @@
             <h3>Mis medidas</h3>
             <p class="panel-intro">Mueve los controles para actualizar el modelo.</p>
 
+            <fieldset class="silhouette-control">
+              <legend>Silueta del modelo</legend>
+              <label>
+                <input type="radio" name="silhouette" value="mujer" checked />
+                Mujer
+              </label>
+              <label>
+                <input type="radio" name="silhouette" value="hombre" />
+                Hombre
+              </label>
+            </fieldset>
+
             <div class="measurement-control">
               <label for="height">Altura <output id="height-value" for="height">170 cm</output></label>
               <input id="height" name="height" type="range" min="145" max="200" value="170" step="1" />
@@ -166,9 +388,11 @@
 
             <div class="size-result" aria-live="polite" aria-atomic="true">
               <span class="result-caption">TALLA SUGERIDA</span>
-              <strong id="recommended-size">Mediana</strong>
-              <p id="size-guidance">Una referencia inicial para explorar el catálogo.</p>
+              <strong id="recommended-size">M</strong>
+              <p id="size-guidance">Basada en pecho, cintura y cadera; verifica la guía de cada prenda.</p>
             </div>
+            <button class="save-measurements-button" id="save-measurements" type="button">Guardar</button>
+            <p class="save-measurements-feedback" id="measurements-feedback" role="status" aria-live="polite" hidden></p>
           </form>
         </div>
         <p class="disclaimer">
@@ -183,7 +407,9 @@
         </div>
         <div class="footer-contact">
           <h2>¿Te ayudamos?</h2>
-          <a href="mailto:amgalamedida@gmail.com">amgalamedida@gmail.com</a>
+          <button class="footer-contact-link" id="contact-open" type="button">
+            Contáctanos por medio de Gmail
+          </button>
           <a href="https://www.instagram.com/" target="_blank" rel="noreferrer">Síguenos en Instagram</a>
         </div>
         <p class="footer-legal">© AMG · A la Medida de tus Gustos</p>
@@ -252,6 +478,96 @@
             required
           />
           <button class="auth-submit" type="submit">Crear cuenta</button>
+        </form>
+      </div>
+    </dialog>
+
+    <dialog class="auth-dialog contact-dialog" id="contact-dialog" aria-labelledby="contact-dialog-title">
+      <div class="auth-dialog-content">
+        <button class="auth-close" id="contact-close" type="button" aria-label="Cerrar formulario de contacto">×</button>
+        <p class="eyebrow">ATENCIÓN PERSONALIZADA</p>
+        <h2 id="contact-dialog-title">Envíanos un mensaje directo</h2>
+        <p class="contact-dialog-intro">Nuestro equipo de atención personalizada responderá a tu cuenta a la brevedad.</p>
+        <p class="auth-feedback contact-feedback" id="contact-feedback" role="alert" aria-live="polite" hidden></p>
+        <form class="auth-form contact-form" id="contact-form">
+          <label for="contact-name">Nombre</label>
+          <input id="contact-name" name="remitente" type="text" autocomplete="name" maxlength="100" required />
+          <label for="contact-email">Correo de contacto</label>
+          <input id="contact-email" name="correo" type="email" autocomplete="email" maxlength="254" readonly required />
+          <label for="contact-request-type">Tipo de solicitud</label>
+          <select id="contact-request-type" name="solicitudTipo">
+            <option value="consulta">Consulta general</option>
+            <option value="reembolso">Solicitar reembolso</option>
+          </select>
+          <div class="refund-request-fields" id="refund-request-fields" hidden>
+            <label for="contact-refund-order">Orden asociada</label>
+            <select id="contact-refund-order" name="ordenId">
+              <option value="">Selecciona una compra elegible</option>
+            </select>
+            <p class="refund-request-policy">
+              Revisa tu compra por última vez: Los reembolsos aplican únicamente dentro de los primeros 15 días naturales posteriores a la compra, siempre que la prenda conserve sus etiquetas originales, no presente señales de uso o alteraciones, y no pertenezca a prendas hechas a la medida o liquidación final
+            </p>
+            <label class="refund-confirmation">
+              <input id="contact-refund-confirmation" name="condicionesReembolso" type="checkbox" />
+              <span>Confirmo que las prendas conservan sus etiquetas originales y no tienen señales de uso o alteraciones.</span>
+            </label>
+          </div>
+          <label for="contact-subject">Asunto</label>
+          <input id="contact-subject" name="asunto" type="text" maxlength="120" required />
+          <label for="contact-message">Mensaje</label>
+          <textarea id="contact-message" name="cuerpo" rows="5" maxlength="3000" required></textarea>
+          <button class="auth-submit" type="submit">Enviar mensaje</button>
+        </form>
+      </div>
+    </dialog>
+
+    <dialog class="auth-dialog checkout-dialog" id="checkout-dialog" aria-labelledby="checkout-dialog-title">
+      <div class="auth-dialog-content">
+        <button class="auth-close" id="checkout-close" type="button" aria-label="Cerrar pago">×</button>
+        <p class="eyebrow">COMPRA AMG</p>
+        <h2 id="checkout-dialog-title">Pago simulado</h2>
+        <div class="checkout-summary" id="checkout-summary" aria-live="polite"></div>
+        <p class="checkout-simulation-note">
+          Simulación: no se realizará ningún cargo. Usa datos de prueba; los datos de tarjeta se validan y se descartan.
+        </p>
+        <p class="auth-feedback checkout-feedback" id="checkout-feedback" role="alert" aria-live="polite" hidden></p>
+        <form class="auth-form checkout-form" id="checkout-form">
+          <label for="checkout-name">Nombre</label>
+          <input id="checkout-name" name="nombre" type="text" autocomplete="name" maxlength="100" required />
+          <label for="checkout-email">Correo de contacto</label>
+          <input id="checkout-email" name="correo" type="email" autocomplete="email" maxlength="254" readonly required />
+          <label for="checkout-card-number">No. de tarjeta</label>
+          <input
+            id="checkout-card-number"
+            name="numeroTarjeta"
+            type="text"
+            inputmode="numeric"
+            autocomplete="off"
+            aria-describedby="checkout-card-feedback"
+            maxlength="23"
+            required
+          />
+          <p class="payment-field-feedback" id="checkout-card-feedback" role="status" hidden></p>
+          <label for="checkout-cvv">Clave de tarjeta (CVV)</label>
+          <input
+            id="checkout-cvv"
+            name="cvv"
+            type="password"
+            inputmode="numeric"
+            autocomplete="off"
+            minlength="3"
+            maxlength="4"
+            pattern="[0-9]{3,4}"
+            required
+          />
+          <p class="checkout-refund-policy">
+            Revisa tu compra por última vez: Los reembolsos aplican únicamente dentro de los primeros 15 días naturales posteriores a la compra, siempre que la prenda conserve sus etiquetas originales, no presente señales de uso o alteraciones, y no pertenezca a prendas hechas a la medida o liquidación final
+          </p>
+          <label class="checkout-terms">
+            <input id="checkout-refund-terms" name="aceptaPolitica" type="checkbox" required />
+            <span>Acepto las condiciones de compra y reembolso.</span>
+          </label>
+          <button class="auth-submit" id="checkout-pay" type="submit" disabled>Pagar</button>
         </form>
       </div>
     </dialog>

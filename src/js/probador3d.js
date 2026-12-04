@@ -1,7 +1,11 @@
 import * as THREE from 'three';
+import { getCurrentProfile, isAuthInitialized, isAuthenticated, openAuthDialog } from './auth.js';
+import { supabase } from './supabaseClient.js';
 
 const mount = document.querySelector('#probador-canvas');
 const form = document.querySelector('#body-measurements');
+const PROFILE_STORAGE_PREFIX = 'amg:probador:';
+const RECOMMENDED_SIZES = ['S', 'M', 'L', 'XL'];
 
 function createLoftGeometry(profile, radialSegments = 48, curveSegments = 64) {
   const curve = new THREE.CatmullRomCurve3(
@@ -106,6 +110,7 @@ function initializeFittingRoom() {
     waist: form.elements.namedItem('waist'),
     hips: form.elements.namedItem('hips'),
   };
+  const silhouetteInputs = Array.from(form.querySelectorAll('input[name="silhouette"]'));
   const outputs = {
     height: document.querySelector('#height-value'),
     chest: document.querySelector('#chest-value'),
@@ -114,6 +119,12 @@ function initializeFittingRoom() {
   };
   const sizeElement = document.querySelector('#recommended-size');
   const guidanceElement = document.querySelector('#size-guidance');
+  const saveButton = document.querySelector('#save-measurements');
+  const feedback = document.querySelector('#measurements-feedback');
+  let savedProfileId = null;
+  let savedProfileRequest = 0;
+  let currentModel = null;
+  let shapeFrame = 0;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#f7f3ef');
@@ -131,16 +142,17 @@ function initializeFittingRoom() {
     }
   })();
 
-  if (!renderer) return;
+  if (renderer) {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.VSMShadowMap;
+    mount.prepend(renderer.domElement);
+  }
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.VSMShadowMap;
-  mount.prepend(renderer.domElement);
-
+  scene.add(new THREE.AmbientLight(0xfff8f1, 0.55));
   scene.add(new THREE.HemisphereLight(0xfffaf4, 0x786b60, 1.8));
 
   const keyLight = new THREE.DirectionalLight(0xffead8, 3.2);
@@ -183,6 +195,7 @@ function initializeFittingRoom() {
   let renderFrame = 0;
 
   function requestRender() {
+    if (!renderer) return;
     if (renderFrame) window.cancelAnimationFrame(renderFrame);
     renderFrame = window.requestAnimationFrame(() => {
       renderer.render(scene, camera);
@@ -216,24 +229,133 @@ function initializeFittingRoom() {
     );
   }
 
-  function buildMannequin({ height, chest, waist, hips }) {
+  function getSilhouette() {
+    return silhouetteInputs.find((input) => input.checked)?.value ?? 'mujer';
+  }
+
+  function getModelMeasurements() {
+    return {
+      ...getMeasurements(),
+      silhouetteFactor: getSilhouette() === 'hombre' ? 1 : 0,
+    };
+  }
+
+  function validateSavedProfile(saved, profileId) {
+    const silhouetteIsValid = ['mujer', 'hombre'].includes(saved?.silhouette);
+    const measurementsAreValid = Object.entries(controls).every(([name, input]) => {
+      const value = Number(saved?.measurements?.[name]);
+      return Number.isFinite(value)
+        && Number.isInteger(value)
+        && value >= Number(input.min)
+        && value <= Number(input.max);
+    });
+
+    if (
+      saved?.userId !== profileId
+      || !silhouetteIsValid
+      || !measurementsAreValid
+      || !RECOMMENDED_SIZES.includes(saved.recommendedSize)
+    ) {
+      console.warn('Se ignoraron medidas guardadas con un formato inválido.');
+      return null;
+    }
+
+    return saved;
+  }
+
+  function readSavedProfile(profileId) {
+    try {
+      const storedValue = window.localStorage.getItem(`${PROFILE_STORAGE_PREFIX}${profileId}`);
+      if (!storedValue) return null;
+
+      return validateSavedProfile(JSON.parse(storedValue), profileId);
+    } catch (error) {
+      console.error('No fue posible leer las medidas guardadas del probador.', error);
+      return null;
+    }
+  }
+
+  async function loadSavedProfile(profileId) {
+    if (!supabase) return readSavedProfile(profileId);
+
+    const { data, error } = await supabase
+      .from('medidas_usuario')
+      .select('usuario_id,altura_cm,pecho_cm,cintura_cm,cadera_cm,silueta,talla_recomendada,updated_at')
+      .eq('usuario_id', profileId)
+      .maybeSingle();
+    if (error) throw error;
+
+    if (data) {
+      return validateSavedProfile({
+        version: 1,
+        userId: data.usuario_id,
+        updatedAt: data.updated_at,
+        silhouette: data.silueta,
+        measurements: {
+          height: Number(data.altura_cm),
+          chest: Number(data.pecho_cm),
+          waist: Number(data.cintura_cm),
+          hips: Number(data.cadera_cm),
+        },
+        recommendedSize: data.talla_recomendada,
+      }, profileId);
+    }
+
+    const legacyProfile = readSavedProfile(profileId);
+    if (!legacyProfile) return null;
+
+    const { error: migrationError } = await supabase
+      .from('medidas_usuario')
+      .upsert({
+        usuario_id: profileId,
+        altura_cm: legacyProfile.measurements.height,
+        pecho_cm: legacyProfile.measurements.chest,
+        cintura_cm: legacyProfile.measurements.waist,
+        cadera_cm: legacyProfile.measurements.hips,
+        silueta: legacyProfile.silhouette,
+        talla_recomendada: legacyProfile.recommendedSize,
+        updated_at: legacyProfile.updatedAt,
+      }, { onConflict: 'usuario_id' });
+    if (migrationError) throw migrationError;
+
+    window.localStorage.removeItem(`${PROFILE_STORAGE_PREFIX}${profileId}`);
+    return legacyProfile;
+  }
+
+  function applySavedProfile(saved) {
+    for (const [name, input] of Object.entries(controls)) {
+      input.value = String(saved.measurements[name]);
+    }
+    for (const input of silhouetteInputs) {
+      input.checked = input.value === saved.silhouette;
+    }
+  }
+
+  function publishSavedSize(profileId, size) {
+    window.dispatchEvent(new CustomEvent('amg:fitting-size', {
+      detail: { userId: profileId, size },
+    }));
+  }
+
+  function buildMannequin({ height, chest, waist, hips, silhouetteFactor = 0 }) {
     clearMannequin();
 
     const stature = height / 100;
     const chestRadius = (chest / 100) / (Math.PI * 2);
     const waistRadius = (waist / 100) / (Math.PI * 2);
     const hipRadius = (hips / 100) / (Math.PI * 2);
-    const shoulderRadius = chestRadius * 1.28;
-    const chestDepth = chestRadius * 0.68;
+    const shoulderRadius = chestRadius * (1.2 + silhouetteFactor * 0.11);
+    const chestDepth = chestRadius * (0.73 - silhouetteFactor * 0.055);
     const waistDepth = waistRadius * 0.72;
-    const hipDepth = hipRadius * 0.74;
-    const neckRadius = stature * 0.039;
+    const hipRadiusX = hipRadius * (1.05 - silhouetteFactor * 0.08);
+    const hipDepth = hipRadius * (0.72 + silhouetteFactor * 0.025);
+    const neckRadius = stature * (0.035 + silhouetteFactor * 0.006);
 
     const torsoProfile = [
-      [hipRadius * 0.7, stature * 0.455, hipDepth * 0.72],
-      [hipRadius * 0.92, stature * 0.48, hipDepth * 0.82],
-      [hipRadius, stature * 0.535, hipDepth],
-      [hipRadius * 0.96, stature * 0.585, hipDepth * 0.94],
+      [hipRadiusX * 0.7, stature * 0.455, hipDepth * 0.72],
+      [hipRadiusX * 0.92, stature * 0.48, hipDepth * 0.82],
+      [hipRadiusX, stature * 0.535, hipDepth],
+      [hipRadiusX * 0.96, stature * 0.585, hipDepth * 0.94],
       [waistRadius * 1.08, stature * 0.63, waistDepth * 1.04],
       [waistRadius, stature * 0.675, waistDepth],
       [chestRadius * 0.91, stature * 0.72, chestDepth * 0.96],
@@ -280,16 +402,16 @@ function initializeFittingRoom() {
 
     const kneeY = stature * 0.275;
     const ankleY = stature * 0.065;
-    const legX = hipRadius * 0.47;
+    const legX = hipRadiusX * 0.47;
     for (const side of [-1, 1]) {
       const legGeometry = createLimbGeometry([
-        [side * legX * 1.08, ankleY, stature * 0.012, hipRadius * 0.2, hipRadius * 0.19],
-        [side * legX * 1.08, stature * 0.105, stature * 0.008, hipRadius * 0.25, hipRadius * 0.24],
-        [side * legX * 1.07, stature * 0.17, stature * 0.004, hipRadius * 0.34, hipRadius * 0.32],
-        [side * legX * 1.04, kneeY, stature * 0.006, hipRadius * 0.38, hipRadius * 0.35],
-        [side * legX, stature * 0.355, 0, hipRadius * 0.48, hipRadius * 0.43],
-        [side * legX, stature * 0.435, 0, hipRadius * 0.57, hipRadius * 0.51],
-        [side * legX * 0.92, stature * 0.49, 0, hipRadius * 0.48, hipRadius * 0.44],
+        [side * legX * 1.08, ankleY, stature * 0.012, hipRadiusX * 0.2, hipRadius * 0.19],
+        [side * legX * 1.08, stature * 0.105, stature * 0.008, hipRadiusX * 0.25, hipRadius * 0.24],
+        [side * legX * 1.07, stature * 0.17, stature * 0.004, hipRadiusX * 0.34, hipRadius * 0.32],
+        [side * legX * 1.04, kneeY, stature * 0.006, hipRadiusX * 0.38, hipRadius * 0.35],
+        [side * legX, stature * 0.355, 0, hipRadiusX * 0.48, hipRadius * 0.43],
+        [side * legX, stature * 0.435, 0, hipRadiusX * 0.57, hipRadius * 0.51],
+        [side * legX * 0.92, stature * 0.49, 0, hipRadiusX * 0.48, hipRadius * 0.44],
       ]);
       const leg = new THREE.Mesh(legGeometry, mannequinMaterial);
       leg.castShadow = true;
@@ -307,32 +429,64 @@ function initializeFittingRoom() {
     }
 
     floor.position.y = 0;
-    camera.position.set(0, stature * 0.52, stature * 2.08);
+    camera.position.set(0, stature * 0.52, stature * 2.45);
     camera.lookAt(0, stature * 0.52, 0);
   }
 
-  function getRecommendedSize({ chest, waist, hips }) {
-    if (chest <= 90 && waist <= 74 && hips <= 96) {
-      return {
-        size: 'Chica',
-        guidance: 'Referencia aproximada para prendas de corte pequeño.',
-      };
-    }
+  function getRecommendedSize({ chest, waist, hips, silhouette }) {
+    const chart = silhouette === 'hombre'
+      ? [
+        { size: 'S', chest: 92, waist: 78, hips: 96 },
+        { size: 'M', chest: 100, waist: 86, hips: 104 },
+        { size: 'L', chest: 108, waist: 94, hips: 112 },
+      ]
+      : [
+        { size: 'S', chest: 88, waist: 70, hips: 96 },
+        { size: 'M', chest: 96, waist: 78, hips: 104 },
+        { size: 'L', chest: 104, waist: 86, hips: 112 },
+      ];
+    const match = chart.find((entry) => (
+      chest <= entry.chest && waist <= entry.waist && hips <= entry.hips
+    ));
+    const size = match?.size ?? 'XL';
+    const guidance = size === 'XL'
+      ? 'XL es la referencia mayor; confirma el ajuste con la guía de cada prenda.'
+      : 'Basada en pecho, cintura y cadera; la altura ajusta la proporción del modelo.';
 
-    if (chest <= 102 && waist <= 86 && hips <= 108) {
-      return {
-        size: 'Mediana',
-        guidance: 'Una referencia inicial para explorar el catálogo.',
-      };
-    }
-
-    return {
-      size: 'Grande',
-      guidance: 'Revisa la guía de cada prenda para confirmar el ajuste.',
-    };
+    return { size, guidance };
   }
 
-  function updateFittingRoom() {
+  function animateMannequin(target) {
+    if (shapeFrame) window.cancelAnimationFrame(shapeFrame);
+    const start = currentModel ?? target;
+    const startedAt = performance.now();
+    const duration = 260;
+
+    function animate(now) {
+      const progress = Math.min((now - startedAt) / duration, 1);
+      const eased = 1 - ((1 - progress) ** 3);
+      const frame = Object.fromEntries(
+        Object.keys(target).map((key) => [
+          key,
+          start[key] + ((target[key] - start[key]) * eased),
+        ]),
+      );
+      buildMannequin(frame);
+      currentModel = frame;
+      requestRender();
+
+      if (progress < 1) {
+        shapeFrame = window.requestAnimationFrame(animate);
+      } else {
+        currentModel = target;
+        shapeFrame = 0;
+      }
+    }
+
+    shapeFrame = window.requestAnimationFrame(animate);
+  }
+
+  function updateFittingRoom(animate = true) {
     const measurements = getMeasurements();
 
     for (const [name, value] of Object.entries(measurements)) {
@@ -340,8 +494,15 @@ function initializeFittingRoom() {
       outputs[name].textContent = `${value} cm`;
     }
 
-    buildMannequin(measurements);
-    const recommendation = getRecommendedSize(measurements);
+    const silhouette = getSilhouette();
+    const recommendation = getRecommendedSize({ ...measurements, silhouette });
+    const modelMeasurements = getModelMeasurements();
+    if (animate && currentModel) {
+      animateMannequin(modelMeasurements);
+    } else {
+      currentModel = modelMeasurements;
+      buildMannequin(modelMeasurements);
+    }
     sizeElement.textContent = recommendation.size;
     guidanceElement.textContent = recommendation.guidance;
     requestRender();
@@ -349,7 +510,7 @@ function initializeFittingRoom() {
 
   function resizeRenderer() {
     const { width, height } = mount.getBoundingClientRect();
-    if (width === 0 || height === 0) return;
+    if (!renderer || width === 0 || height === 0) return;
 
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
@@ -358,13 +519,160 @@ function initializeFittingRoom() {
   }
 
   for (const input of Object.values(controls)) {
-    input.addEventListener('input', updateFittingRoom);
+    input.addEventListener('input', () => {
+      updateFittingRoom();
+      if (savedProfileId && feedback) feedback.hidden = true;
+    });
+  }
+  for (const input of silhouetteInputs) {
+    input.addEventListener('change', () => {
+      updateFittingRoom();
+      if (savedProfileId && feedback) feedback.hidden = true;
+    });
+  }
+
+  window.addEventListener('amg:auth-state', (event) => {
+    const { profile, ready } = event.detail ?? {};
+    if (!ready) return;
+
+    const request = ++savedProfileRequest;
+    savedProfileId = profile?.id ?? null;
+    if (!savedProfileId) {
+      publishSavedSize(null, null);
+      form.reset();
+      if (feedback) feedback.hidden = true;
+      updateFittingRoom(false);
+      return;
+    }
+
+    const profileId = savedProfileId;
+    void loadSavedProfile(profileId)
+      .then((saved) => {
+        if (request !== savedProfileRequest || savedProfileId !== profileId) return;
+        if (saved) {
+          applySavedProfile(saved);
+          if (feedback) {
+            feedback.textContent = supabase
+              ? 'Tus medidas guardadas se cargaron desde tu cuenta.'
+              : 'Tus medidas guardadas se cargaron desde este dispositivo.';
+            feedback.hidden = false;
+          }
+        } else if (feedback) {
+          feedback.hidden = true;
+        }
+        publishSavedSize(profileId, saved?.recommendedSize ?? null);
+        updateFittingRoom();
+      })
+      .catch((error) => {
+        if (request !== savedProfileRequest || savedProfileId !== profileId) return;
+        console.error('No fue posible cargar las medidas del probador.', error);
+        const localProfile = readSavedProfile(profileId);
+        if (localProfile) {
+          applySavedProfile(localProfile);
+          publishSavedSize(profileId, localProfile.recommendedSize);
+          if (feedback) {
+            feedback.textContent = 'Se muestran tus medidas locales; no se pudieron sincronizar con Supabase.';
+            feedback.hidden = false;
+          }
+          updateFittingRoom();
+          return;
+        }
+        if (feedback) {
+          feedback.textContent = 'No se pudieron cargar tus medidas desde Supabase.';
+          feedback.hidden = false;
+        }
+      });
+  });
+
+  if (saveButton) {
+    saveButton.addEventListener('click', () => {
+      void saveMeasurements();
+    });
+  }
+
+  async function saveMeasurements() {
+    if (!isAuthInitialized()) {
+      feedback.textContent = 'Estamos comprobando tu sesión. Inténtalo de nuevo en un momento.';
+      feedback.hidden = false;
+      return;
+    }
+    if (!isAuthenticated()) {
+      openAuthDialog('Inicia sesión para guardar tus medidas y talla recomendada en tu perfil.');
+      return;
+    }
+
+    const measurements = getMeasurements();
+    const silhouette = getSilhouette();
+    const recommendation = getRecommendedSize({ ...measurements, silhouette });
+    const profile = getCurrentProfile();
+
+    if (!profile?.id) {
+      feedback.textContent = 'No fue posible identificar tu cuenta. Vuelve a iniciar sesión e inténtalo de nuevo.';
+      feedback.hidden = false;
+      return;
+    }
+
+    const saved = {
+      version: 1,
+      userId: profile.id,
+      updatedAt: new Date().toISOString(),
+      silhouette,
+      measurements,
+      recommendedSize: recommendation.size,
+    };
+
+    if (supabase) {
+      try {
+        const { error } = await supabase
+          .from('medidas_usuario')
+          .upsert({
+            usuario_id: profile.id,
+            altura_cm: measurements.height,
+            pecho_cm: measurements.chest,
+            cintura_cm: measurements.waist,
+            cadera_cm: measurements.hips,
+            silueta: silhouette,
+            talla_recomendada: recommendation.size,
+            updated_at: saved.updatedAt,
+          }, { onConflict: 'usuario_id' });
+        if (error) throw error;
+      } catch (error) {
+        console.error('No fue posible guardar las medidas en Supabase.', error);
+        feedback.textContent = `No se pudieron guardar tus medidas en Supabase. ${error.message ?? 'Inténtalo de nuevo.'}`;
+        feedback.hidden = false;
+        return;
+      }
+      try {
+        window.localStorage.removeItem(`${PROFILE_STORAGE_PREFIX}${profile.id}`);
+      } catch (error) {
+        console.warn('Las medidas se guardaron en Supabase, pero no se pudo quitar el respaldo local.', error);
+      }
+    } else {
+      try {
+        window.localStorage.setItem(
+          `${PROFILE_STORAGE_PREFIX}${profile.id}`,
+          JSON.stringify(saved),
+        );
+      } catch (error) {
+        console.error('No fue posible guardar las medidas del probador.', error);
+        feedback.textContent = 'No se pudieron guardar tus medidas. Revisa el almacenamiento disponible e inténtalo de nuevo.';
+        feedback.hidden = false;
+        return;
+      }
+    }
+
+    savedProfileId = profile.id;
+    publishSavedSize(profile.id, recommendation.size);
+    feedback.hidden = true;
+    window.dispatchEvent(new CustomEvent('amg:toast', {
+      detail: { message: 'Medidas y talla recomendada guardadas en tu perfil.' },
+    }));
   }
 
   const resizeObserver = new ResizeObserver(resizeRenderer);
   resizeObserver.observe(mount);
 
-  updateFittingRoom();
+  updateFittingRoom(false);
   resizeRenderer();
 }
 

@@ -2,6 +2,7 @@ import { supabase } from './supabaseClient.js';
 
 const FAVORITES_KEY = 'amg:favoritos';
 const CART_KEY = 'amg:carrito';
+const SALES_KEY = 'amg_ventas_admin';
 
 let currentUser = null;
 let favorites = new Set();
@@ -13,9 +14,13 @@ let accountRequest = 0;
 let catalogReady = false;
 let catalogUsesSupabase = false;
 let catalogProductIds = new Set();
+let catalogProductAliases = new Map();
 let resolveCatalogReady;
 let pendingAccountUserId;
 let pendingAccountPromise;
+let guestMigrationPromise;
+let salesMigrationUserId;
+let salesMigrationPromise;
 const catalogReadyPromise = new Promise((resolve) => {
   resolveCatalogReady = resolve;
 });
@@ -69,17 +74,36 @@ function readGuestState() {
   };
 }
 
+function readSales() {
+  const stored = window.localStorage.getItem(SALES_KEY);
+  if (!stored) return [];
+
+  const sales = JSON.parse(stored);
+  if (!Array.isArray(sales)) {
+    throw new TypeError('El historial global de ventas no contiene una lista válida.');
+  }
+  return sales;
+}
+
 function restoreGuestState() {
   const guestState = readGuestState();
   favorites = guestState.favorites;
   cart = guestState.cart;
 }
 
-function setCatalogProductIds(productIds, fromSupabase) {
+function setCatalogProductIds(productIds, fromSupabase, productAliases = {}) {
   catalogProductIds = new Set(productIds.map(String));
   catalogUsesSupabase = fromSupabase;
+  catalogProductAliases = fromSupabase
+    ? new Map(Object.entries(productAliases).map(([from, to]) => [String(from), String(to)]))
+    : new Map();
   catalogReady = true;
   resolveCatalogReady();
+  if (currentUser && ready && fromSupabase && !guestMigrationPromise) {
+    guestMigrationPromise = migrateActiveGuestData().finally(() => {
+      guestMigrationPromise = null;
+    });
+  }
 }
 
 function keepUnmigratedGuestData(guestFavorites, guestCart) {
@@ -100,14 +124,63 @@ function keepUnmigratedGuestData(guestFavorites, guestCart) {
   }
 }
 
+async function migrateLegacySales(user) {
+  if (!supabase || !user?.id) return;
+  if (salesMigrationPromise && salesMigrationUserId === user.id) {
+    return salesMigrationPromise;
+  }
+
+  salesMigrationUserId = user.id;
+  salesMigrationPromise = (async () => {
+    const sales = readSales();
+    const userSales = sales.filter(
+      (sale) => String(sale?.clienteId ?? '') === String(user.id) && sale?.id,
+    );
+    if (!userSales.length) return;
+
+    for (const sale of userSales) {
+      const { error } = await supabase.rpc('migrate_legacy_amg_order', {
+        p_orden: sale,
+      });
+      if (error) throw error;
+    }
+
+    const migratedIds = new Set(userSales.map((sale) => String(sale.id)));
+    const remainingSales = sales.filter(
+      (sale) =>
+        String(sale?.clienteId ?? '') !== String(user.id)
+        || !migratedIds.has(String(sale?.id ?? '')),
+    );
+    if (remainingSales.length) {
+      window.localStorage.setItem(SALES_KEY, JSON.stringify(remainingSales));
+    } else {
+      window.localStorage.removeItem(SALES_KEY);
+    }
+    window.dispatchEvent(new CustomEvent('amg:sales-updated', {
+      detail: { userId: user.id },
+    }));
+  })();
+
+  const migration = salesMigrationPromise;
+  try {
+    await migration;
+  } finally {
+    if (salesMigrationPromise === migration) {
+      salesMigrationPromise = null;
+      salesMigrationUserId = undefined;
+    }
+  }
+}
+
 async function mergeGuestData(user, remoteFavorites, remoteCart, guestState) {
   if (!catalogReady) await catalogReadyPromise;
   if (!catalogUsesSupabase) return { remoteFavorites, remoteCart };
 
   const remainingFavorites = [];
-  for (const productId of guestState.favorites) {
+  for (const guestProductId of guestState.favorites) {
+    const productId = catalogProductAliases.get(guestProductId) ?? guestProductId;
     if (!catalogProductIds.has(productId)) {
-      remainingFavorites.push(productId);
+      remainingFavorites.push(guestProductId);
       continue;
     }
 
@@ -122,14 +195,15 @@ async function mergeGuestData(user, remoteFavorites, remoteCart, guestState) {
 
   const remainingCart = [];
   for (const guestItem of guestState.cart) {
-    if (!catalogProductIds.has(guestItem.productId)) {
+    const productId = catalogProductAliases.get(guestItem.productId) ?? guestItem.productId;
+    if (!catalogProductIds.has(productId)) {
       remainingCart.push(guestItem);
       continue;
     }
 
     const existing = remoteCart.find(
       (item) =>
-        item.productId === guestItem.productId && item.size === guestItem.size,
+        item.productId === productId && item.size === guestItem.size,
     );
     if (existing) {
       const quantity = existing.quantity + guestItem.quantity;
@@ -137,7 +211,7 @@ async function mergeGuestData(user, remoteFavorites, remoteCart, guestState) {
         .from('carrito')
         .update({ cantidad: quantity })
         .eq('usuario_id', user.id)
-        .eq('producto_id', guestItem.productId)
+        .eq('producto_id', productId)
         .eq('talla_seleccionada', guestItem.size)
         .select('producto_id');
       if (error) throw error;
@@ -148,17 +222,41 @@ async function mergeGuestData(user, remoteFavorites, remoteCart, guestState) {
     } else {
       const { error } = await supabase.from('carrito').insert({
         usuario_id: user.id,
-        producto_id: guestItem.productId,
+        producto_id: productId,
         talla_seleccionada: guestItem.size,
         cantidad: guestItem.quantity,
       });
       if (error) throw error;
-      remoteCart.push({ ...guestItem });
+      remoteCart.push({ ...guestItem, productId });
     }
   }
 
   keepUnmigratedGuestData(remainingFavorites, remainingCart);
   return { remoteFavorites, remoteCart };
+}
+
+async function migrateActiveGuestData() {
+  const user = currentUser;
+  const request = accountRequest;
+  if (!user || !catalogUsesSupabase) return;
+
+  try {
+    const merged = await mergeGuestData(
+      user,
+      new Set(favorites),
+      cart.map((item) => ({ ...item })),
+      readGuestState(),
+    );
+    if (request !== accountRequest || currentUser?.id !== user.id) return;
+    favorites = merged.remoteFavorites;
+    cart = merged.remoteCart;
+    notify();
+  } catch (error) {
+    if (request !== accountRequest) return;
+    accountError = error;
+    console.error('No se pudieron migrar los datos locales de la cuenta.', error);
+    notify();
+  }
 }
 
 function getSnapshot() {
@@ -252,6 +350,9 @@ async function performLoadAccountState(user) {
     cart = merged.remoteCart;
     ready = true;
     notify();
+    void migrateLegacySales(user).catch((error) => {
+      console.error('No se pudieron migrar las compras locales a Supabase.', error);
+    });
   } catch (error) {
     if (request !== accountRequest) return;
     accountError = error;
@@ -298,10 +399,10 @@ function initialize() {
   });
 
   initializationPromise = supabase.auth
-    .getUser()
+    .getSession()
     .then(({ data, error }) => {
       if (error) throw error;
-      return loadAccountState(data.user);
+      return loadAccountState(data.session?.user ?? null);
     })
     .catch((error) => {
       accountError = error;
@@ -391,6 +492,46 @@ async function addToCart(productId, size) {
   notify();
 }
 
+async function updateCartQuantity(productId, size, quantity) {
+  assertCanWrite();
+  if (!Number.isInteger(quantity) || quantity < 1) {
+    throw new RangeError('La cantidad debe ser un entero mayor que cero.');
+  }
+
+  const id = String(productId);
+  const selectedSize = String(size);
+  const existing = cart.find(
+    (item) => item.productId === id && item.size === selectedSize,
+  );
+  if (!existing) throw new Error('No se encontró el artículo del carrito.');
+  if (existing.quantity === quantity) return;
+
+  const nextCart = cart.map((item) =>
+    item.productId === id && item.size === selectedSize
+      ? { ...item, quantity }
+      : { ...item },
+  );
+
+  if (currentUser && supabase) {
+    const { data, error } = await supabase
+      .from('carrito')
+      .update({ cantidad: quantity })
+      .eq('usuario_id', currentUser.id)
+      .eq('producto_id', id)
+      .eq('talla_seleccionada', selectedSize)
+      .select('producto_id');
+    if (error) throw error;
+    if (!data?.length) {
+      throw new Error('No se encontró el artículo del carrito para actualizar.');
+    }
+  } else {
+    saveGuestArray(CART_KEY, nextCart);
+  }
+
+  cart = nextCart;
+  notify();
+}
+
 async function removeFromCart(productId, size) {
   assertCanWrite();
   const id = String(productId);
@@ -415,6 +556,175 @@ async function removeFromCart(productId, size) {
   notify();
 }
 
+function normalizeRemoteOrder(order) {
+  return {
+    id: String(order.id ?? ''),
+    fecha: String(order.fecha ?? ''),
+    clienteId: String(order.clienteId ?? order.usuario_id ?? ''),
+    clienteNombre: String(order.clienteNombre ?? order.cliente_nombre ?? ''),
+    correo: String(order.correo ?? ''),
+    articulos: Array.isArray(order.articulos) ? order.articulos : [],
+    total: Number(order.total),
+    estado: String(order.estado ?? ''),
+    estadoEnvio: String(order.estadoEnvio ?? order.estado_envio ?? 'pendiente_preparacion'),
+    guiaEnvio: String(order.guiaEnvio ?? order.guia_envio ?? ''),
+    transportista: String(order.transportista ?? ''),
+    metodoPago: String(order.metodoPago ?? order.metodo_pago ?? ''),
+  };
+}
+
+async function getPurchaseHistory(userId) {
+  if (!userId) return [];
+  if (supabase) {
+    if (!currentUser || String(currentUser.id) !== String(userId)) {
+      throw new Error('No se encontró una sesión activa para consultar las compras.');
+    }
+
+    const { data, error } = await supabase
+      .from('ordenes')
+      .select(
+        'id,fecha,usuario_id,cliente_nombre,correo,articulos,total,estado,metodo_pago,estado_envio,guia_envio,transportista',
+      )
+      .eq('usuario_id', userId)
+      .order('fecha', { ascending: false });
+    if (error) throw error;
+    return (data ?? []).map(normalizeRemoteOrder);
+  }
+
+  return readSales()
+    .filter((sale) => String(sale?.clienteId ?? '') === String(userId))
+    .sort((first, second) => Date.parse(second.fecha) - Date.parse(first.fecha))
+    .map(normalizeRemoteOrder);
+}
+
+async function completePurchase(order, termsAccepted) {
+  assertCanWrite();
+  if (!currentUser) throw new Error('Inicia sesión para finalizar la compra.');
+  if (termsAccepted !== true) {
+    throw new Error('Debes aceptar las condiciones de compra y reembolso.');
+  }
+  if (!cart.length) throw new Error('No hay artículos en el carrito para pagar.');
+  if (String(order?.clienteId ?? '') !== String(currentUser.id)) {
+    throw new Error('La orden no corresponde a la cuenta activa.');
+  }
+  if (!Array.isArray(order.articulos) || order.articulos.length !== cart.length) {
+    throw new Error('Los artículos de la orden no coinciden con el carrito.');
+  }
+  if (
+    !order.articulos.every((line) => cart.some((item) => (
+      item.productId === String(line.productoId)
+      && item.size === String(line.talla)
+      && item.quantity === Number(line.cantidad)
+    )))
+  ) {
+    throw new Error('Los artículos de la orden cambiaron. Revisa el carrito e inténtalo de nuevo.');
+  }
+  const calculatedTotal = order.articulos.reduce((total, line) => (
+    total + (Number(line.cantidad) * Number(line.precioUnitario))
+  ), 0);
+  if (
+    !Number.isFinite(order.total)
+    || order.total <= 0
+    || !order.articulos.every((line) => (
+      Number.isFinite(line.precioUnitario)
+      && line.precioUnitario > 0
+      && typeof line.esAMedida === 'boolean'
+      && typeof line.liquidacionFinal === 'boolean'
+      && Number(line.subtotal) === line.cantidad * line.precioUnitario
+    ))
+    || Math.round(calculatedTotal * 100) !== Math.round(order.total * 100)
+  ) {
+    throw new RangeError('El total y los subtotales de la orden no son válidos.');
+  }
+
+  const salesOrder = {
+    id: String(order.id ?? ''),
+    fecha: String(order.fecha ?? ''),
+    clienteId: String(order.clienteId),
+    clienteNombre: String(order.clienteNombre ?? '').trim(),
+    correo: String(order.correo ?? '').trim(),
+    articulos: order.articulos.map((line) => ({
+      productoId: String(line.productoId),
+      nombre: String(line.nombre),
+      talla: String(line.talla),
+      cantidad: Number(line.cantidad),
+      precioUnitario: Number(line.precioUnitario),
+      subtotal: Number(line.subtotal),
+      esAMedida: line.esAMedida,
+      liquidacionFinal: line.liquidacionFinal,
+    })),
+    total: Number(order.total),
+    estado: 'pagada',
+    metodoPago: 'simulado',
+    politicaReembolsoAceptada: true,
+  };
+  if (
+    !salesOrder.id
+    || Number.isNaN(Date.parse(salesOrder.fecha))
+    || !salesOrder.clienteNombre
+    || !salesOrder.correo
+  ) {
+    throw new TypeError('Los datos de cliente o identificación de la orden no son válidos.');
+  }
+
+  if (supabase) {
+    const { data, error } = await supabase.rpc('complete_amg_order', {
+      p_cliente_nombre: salesOrder.clienteNombre,
+      p_acepta_politica: termsAccepted,
+    });
+    if (error) throw error;
+    if (!data || typeof data !== 'object') {
+      throw new Error('Supabase no devolvió la orden completada.');
+    }
+
+    const completedOrder = normalizeRemoteOrder(data);
+    if (!completedOrder.id || !completedOrder.articulos.length || completedOrder.total <= 0) {
+      throw new Error('La orden devuelta por Supabase está incompleta.');
+    }
+    cart = [];
+    notify();
+    return completedOrder;
+  }
+
+  const previousSales = readSales();
+  const nextSales = [...previousSales, salesOrder];
+  try {
+    window.localStorage.setItem(SALES_KEY, JSON.stringify(nextSales));
+  } catch (error) {
+    throw new Error('No se pudo guardar la orden en el historial local de ventas.', {
+      cause: error,
+    });
+  }
+
+  try {
+    if (currentUser && supabase) {
+      const { error } = await supabase
+        .from('carrito')
+        .delete()
+        .eq('usuario_id', currentUser.id);
+      if (error) throw error;
+    } else {
+      saveGuestArray(CART_KEY, []);
+    }
+  } catch (error) {
+    try {
+      window.localStorage.setItem(SALES_KEY, JSON.stringify(previousSales));
+    } catch (rollbackError) {
+      console.error('No se pudo revertir la orden después de fallar el vaciado del carrito.', rollbackError);
+      throw new Error('No se pudo vaciar el carrito y la orden quedó guardada en el registro local.', {
+        cause: error,
+      });
+    }
+    throw new Error('No se pudo vaciar el carrito. La orden no se confirmó.', {
+      cause: error,
+    });
+  }
+
+  cart = [];
+  notify();
+  return salesOrder;
+}
+
 export const favoritosCarrito = {
   initialize,
   subscribe,
@@ -422,5 +732,8 @@ export const favoritosCarrito = {
   setCatalogProductIds,
   toggleFavorite,
   addToCart,
+  updateCartQuantity,
   removeFromCart,
+  completePurchase,
+  getPurchaseHistory,
 };

@@ -16,6 +16,15 @@ const signOutButton = document.querySelector('#signout-button');
 let authRequest = 0;
 let currentProfile = null;
 let authListenerRegistered = false;
+let authInitialized = false;
+
+function dispatchAuthState() {
+  window.dispatchEvent(
+    new CustomEvent('amg:auth-state', {
+      detail: { profile: currentProfile, ready: authInitialized },
+    }),
+  );
+}
 
 function showFeedback(element, message, kind = 'info') {
   element.textContent = message;
@@ -33,15 +42,23 @@ function setCurrentProfile(profile) {
     'aria-label',
     profile ? `Sesión iniciada como ${accountName.textContent}` : 'Iniciar sesión',
   );
-  window.dispatchEvent(
-    new CustomEvent('amg:auth-state', { detail: { profile: currentProfile } }),
-  );
+  dispatchAuthState();
 }
 
 function getNameFromUser(user) {
   return String(
     user.user_metadata?.nombre ?? user.email?.split('@')[0] ?? 'Cliente',
   ).trim();
+}
+
+function validateProfile(profile, user) {
+  if (!profile || String(profile.id) !== String(user.id)) {
+    throw new Error('El perfil de Supabase no corresponde al usuario autenticado.');
+  }
+  if (typeof profile.rol !== 'string' || !profile.rol.trim()) {
+    throw new Error('El perfil de Supabase no tiene un rol asignado.');
+  }
+  return profile;
 }
 
 async function getOrCreateProfile(user) {
@@ -54,7 +71,7 @@ async function getOrCreateProfile(user) {
     .maybeSingle();
 
   if (selectError) throw selectError;
-  if (existingProfile) return existingProfile;
+  if (existingProfile) return validateProfile(existingProfile, user);
 
   const profile = {
     id: user.id,
@@ -76,12 +93,12 @@ async function getOrCreateProfile(user) {
         .eq('id', user.id)
         .maybeSingle();
       if (retryError) throw retryError;
-      if (concurrentProfile) return concurrentProfile;
+      if (concurrentProfile) return validateProfile(concurrentProfile, user);
     }
     throw error;
   }
 
-  return data;
+  return validateProfile(data, user);
 }
 
 function readableAuthError(error) {
@@ -117,6 +134,31 @@ function switchAuthTab(mode) {
   showFeedback(authFeedback, '');
 }
 
+export function isAuthenticated() {
+  return Boolean(currentProfile);
+}
+
+export function getCurrentProfile() {
+  return currentProfile;
+}
+
+export function isAuthInitialized() {
+  return authInitialized;
+}
+
+export function openAuthDialog(message = '') {
+  if (!authDialog) return;
+  switchAuthTab('signin');
+  showFeedback(authFeedback, message);
+  if (!authDialog.open) authDialog.showModal();
+}
+
+export function requireAuthenticatedUser(message) {
+  if (isAuthenticated()) return true;
+  openAuthDialog(message);
+  return false;
+}
+
 async function runFormAction(form, submitAction) {
   const submitButton = form.querySelector('[type="submit"]');
   submitButton.disabled = true;
@@ -134,8 +176,7 @@ async function runFormAction(form, submitAction) {
 
 function bindAuthUI() {
   authOpenButton.addEventListener('click', () => {
-    switchAuthTab('signin');
-    authDialog.showModal();
+    openAuthDialog();
   });
 
   authCloseButton.addEventListener('click', () => authDialog.close());
@@ -227,12 +268,6 @@ export async function signUp(nombre, email, password) {
     const profile = await getOrCreateProfile(data.user);
     return { user: data.user, profile, needsEmailConfirmation: false };
   } catch (error) {
-    setCurrentProfile({
-      id: data.user.id,
-      nombre,
-      email: data.user.email ?? email,
-      rol: 'cliente',
-    });
     throw new Error(
       'La cuenta se creó, pero no se pudo guardar o leer su perfil. Revisa la configuración de profiles.',
       { cause: error },
@@ -250,12 +285,6 @@ export async function signIn(email, password) {
   try {
     return await getOrCreateProfile(data.user);
   } catch (error) {
-    setCurrentProfile({
-      id: data.user.id,
-      nombre: getNameFromUser(data.user),
-      email: data.user.email ?? email,
-      rol: '',
-    });
     throw new Error(
       'Iniciaste sesión, pero no se pudo cargar tu perfil. Revisa las políticas de la tabla profiles.',
       { cause: error },
@@ -314,12 +343,7 @@ export async function initializeAuth() {
           .catch((error) => {
             console.error('No se pudo cargar el perfil de la sesión activa.', error);
             if (request === authRequest) {
-              setCurrentProfile({
-                id: session.user.id,
-                nombre: getNameFromUser(session.user),
-                email: session.user.email ?? '',
-                rol: '',
-              });
+              setCurrentProfile(null);
               showFeedback(
                 accountFeedback,
                 'La sesión está activa, pero no se pudo cargar el perfil de usuario.',
@@ -337,5 +361,8 @@ export async function initializeAuth() {
     console.error('No se pudo comprobar la sesión de Supabase.', error);
     setCurrentProfile(null);
     showFeedback(accountFeedback, readableAuthError(error), 'error');
+  } finally {
+    authInitialized = true;
+    dispatchAuthState();
   }
 }
