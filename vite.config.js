@@ -1,5 +1,6 @@
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vite'
 
 export default defineConfig({
-  base: '/AMG.mx/',
-});
+  base: './',
+  // ... el resto de tu configuración actual
+})
